@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="theme.js"></script>
+
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WalterMart - Live Parking Map</title>
+  <link rel="stylesheet" href="Dashboard.css" />
+  <link rel="stylesheet" href="ParkingMap.css" />
+  <style>
+    /* --- Additions for sub-area / column / PWD layout ------------------
+      These are appended here rather than in ParkingMap.css since that
+      file wasn't provided. Feel free to move them over. */
+    .map-subsection {
+      margin-top: 18px;
+    }
+    .map-subsection:first-of-type {
+      margin-top: 8px;
+    }
+    .map-subsection-title {
+      font-size: 0.85rem;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      color: #475569;
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .map-subsection-title .count-pill {
+      font-weight: 500;
+      font-size: 0.75rem;
+      color: #64748b;
+      background: #f1f5f9;
+      border-radius: 999px;
+      padding: 2px 8px;
+    }
+    .slot.pwd {
+      position: relative;
+      background: #2563eb;
+      box-shadow: inset 0 0 0 2px #2563eb;
+    }
+    .vehicle-tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+    .vehicle-tab-summary {
+      font-size: 0.78rem;
+      color: #64748b;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 6px 12px;
+    }
+    .vehicle-tab-summary strong {
+      color: #1e293b;
+    }
+
+    /* --- Profile avatar: now shows the same photo the user set on the
+       Settings page (staff/{uid}.photoURL) instead of a static gray
+       circle. Falls back to the gray circle when no photo is set. --- */
+    .profile-avatar {
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .profile-avatar img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="dashboard-container">
+
+    <!-- LEFT SIDEBAR (identical to Dashboard.html, just a different active link) -->
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <div class="logo-icon-sm">
+          <span class="blue-heart-sm"></span>
+          <span class="red-heart-sm"></span>
+        </div>
+        <h2>WalterMart</h2>
+      </div>
+
+      <nav class="sidebar-menu">
+        <span class="menu-category">DASHBOARDS</span>
+        <a href="Dashboard.html" class="menu-item">Dashboard Overview</a>
+        <a href="ParkingMap.html" class="menu-item active">Live Parking Map</a>
+
+        <span class="menu-category">ADMINISTRATION</span>
+        <a href="UserList.html" class="menu-item">User List</a>
+        <a href="CustomerList.html" class="menu-item">Customer List</a>
+        <a href="RecordLogs.html" class="menu-item">Record Logs</a>
+        <a href="Settings.html" class="menu-item">Settings</a>
+      </nav>
+
+      <button class="btn-signout" onclick="window.location.href='LogInScreen.html';">SIGN OUT</button>
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+
+      <header class="content-header">
+        <div class="header-title">
+          <h1>LIVE PARKING MAP</h1>
+          <p>Real-time slot status • synced from Firebase</p>
+        </div>
+        <div class="user-profile">
+          <span id="user-name">Loading…</span>
+          <div class="profile-avatar">
+            <img id="profile-avatar-img" alt="" />
+          </div>
+        </div>
+      </header>
+
+      <!-- Live connection status + legend -->
+      <div class="map-toolbar">
+        <div class="map-legend">
+          <span class="legend-item"><i class="dot blue"></i> Occupied</span>
+          <span class="legend-item"><i class="dot green"></i> Vacant</span>
+          <span class="legend-item"><i class="dot" style="background:#2563eb"></i> PWD slot</span>
+          <span class="legend-item"><i class="dot" style="background:#e2e8f0"></i> No data</span>
+        </div>
+        <div>
+          <span id="live-pill" class="live-pill">
+            <span class="live-dot"></span> Connecting…
+          </span>
+          <span class="last-updated" id="last-updated"></span>
+        </div>
+      </div>
+
+      <!-- Overall summary -->
+      <div class="map-summary-row">
+        <div class="stat-box">
+          <span class="stat-label">TOTAL SLOTS</span>
+          <span class="stat-number" id="total-count">0</span>
+          <span class="stat-unit">SLOTS</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">AVAILABLE</span>
+          <span class="stat-number" id="available-count">0</span>
+          <span class="stat-unit">SLOTS</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">OCCUPIED</span>
+          <span class="stat-number" id="occupied-count">0</span>
+          <span class="stat-unit">SLOTS</span>
+        </div>
+      </div>
+
+      <!-- FRONT -->
+      <div class="card map-section">
+        <div class="map-section-header">
+          <div class="map-section-title">
+            <h3>Front Parking</h3>
+            <span class="section-badge" id="front-badge">30 slots</span>
+          </div>
+          <div class="map-section-counts">
+            <span>Available<span class="count-value" id="front-available">–</span></span>
+            <span>Occupied<span class="count-value" id="front-occupied">–</span></span>
+          </div>
+        </div>
+
+        <!-- Front is split into two physical sub-areas, each of which is
+            itself laid out as two columns (matches ParkingSubArea in
+            the Flutter app). -->
+        <div id="front-subsections"></div>
+      </div>
+
+      <!-- SIDE -->
+      <div class="card map-section">
+        <div class="map-section-header">
+          <div class="map-section-title">
+            <h3>Side Parking</h3>
+            <span class="section-badge" id="side-badge">60 slots</span>
+          </div>
+          <div class="map-section-counts">
+            <span>Available<span class="count-value" id="side-available">–</span></span>
+            <span>Occupied<span class="count-value" id="side-occupied">–</span></span>
+          </div>
+        </div>
+        <div class="slot-grid" id="side-grid"></div>
+      </div>
+
+      <!-- BACK -->
+      <div class="card map-section">
+        <div class="map-section-header">
+          <div class="map-section-title">
+            <h3>Back Parking</h3>
+            <span class="section-badge" id="back-badge">122 slots</span>
+          </div>
+          <div class="map-section-counts">
+            <span>Available<span class="count-value" id="back-available">–</span></span>
+            <span>Occupied<span class="count-value" id="back-occupied">–</span></span>
+          </div>
+        </div>
+
+        <!-- Back is split by vehicle type: Car / Motorcycle / Tricycle.
+             Each type's available count now lives in the subsection
+             title itself (as a count-pill), matching how Front's
+             sub-areas are labeled — no separate summary row above. -->
+        <div id="back-subsections"></div>
+      </div>
+
+    </main>
+  </div>
+
+  <script type="module" src="presence.js"></script>
+  <script type="module">
+    import { auth, rtdb, db } from "./firebase.js";
+    import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+    import { ref, onValue, set, update, push } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+    import { doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+    /* ------------------------------------------------------------------
+      REAL SCHEMA — taken from the mobile app's ParkingSlot.fromMap():
+
+      Realtime Database path: /slots/{section}/{slotId}
+        section: "front" | "side" | "back"
+        slotId:  e.g. "F1"..."F30", "S1"..."S60",
+                  "BC1"..."BC58" (car), "BM1"..."BM42" (motorcycle),
+                  "BT1"..."BT22" (tricycle)
+        fields on each slot node:
+          sensor: "occupied" | anything else counts as vacant
+          isPwd:  boolean
+
+      NOTE: back parking used to be one undivided lot, B1..B122. The
+      mobile app now splits it by vehicle type (car/motorcycle/
+      tricycle) with its own prefix per type — see BACK_STRUCTURE
+      below. Same 122 total, just different slot IDs.
+
+      NOTE: front parking is split into two ParkingSubArea's in the
+      Flutter app — "Front — Left side parking" and "Front — Right
+      side parking" — each of which is itself rendered as two columns.
+      Taken verbatim from ParkingSubArea definitions:
+
+        front_left:
+          leftColumn:  F16..F22
+          rightColumn: F1..F9   (F9 is PWD)
+
+        front_right:
+          leftColumn:  F23..F30
+          rightColumn: F10..F15 (F10, F11 are PWD)
+    ------------------------------------------------------------------ */
+
+    // Debug flag — set to false once you've confirmed live updates work,
+    // so the console doesn't get noisy in normal use.
+    const DEBUG = true;
+
+    function buildSlotIds(prefix, count) {
+      return Array.from({ length: count }, (_, i) => `${prefix}${i + 1}`);
+    }
+
+    // Slots flagged isPwd: true in the Flutter ParkingSubArea data.
+    const PWD_SLOT_IDS = new Set(["F9", "F10", "F11", "BC6", "BC7", "BC8", "BC9"]);
+
+    // Front — two sub-areas (left/right), each just a single grid with
+    // slots in ascending numeric order.
+    function byNum(a, b) {
+      return parseInt(a.replace(/\D/g, ""), 10) - parseInt(b.replace(/\D/g, ""), 10);
+    }
+    const FRONT_STRUCTURE = [
+      {
+        key: "front_left",
+        label: "Front — Left side parking",
+        ids: ["F16", "F17", "F18", "F19", "F20", "F21", "F22", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9"].sort(byNum),
+      },
+      {
+        key: "front_right",
+        label: "Front — Right side parking",
+        ids: ["F23", "F24", "F25", "F26", "F27", "F28", "F29", "F30", "F10", "F11", "F12", "F13", "F14", "F15"].sort(byNum),
+      },
+    ];
+
+    // Back — three sub-areas by vehicle type (flat grids, no column split given).
+    const BACK_STRUCTURE = [
+      { key: "back_car", label: "Cars", ids: buildSlotIds("BC", 58) },
+      { key: "back_moto", label: "Motorcycles", ids: buildSlotIds("BM", 42) },
+      { key: "back_tri", label: "Tricycles", ids: buildSlotIds("BT", 22) },
+    ];
+
+    // Side stays a single undivided lot.
+    const SIDE_IDS = buildSlotIds("S", 60);
+
+    // All slot ids per top-level Firebase section, flattened — used for
+    // building the /slots lookup, counters, and the "total slots" badges.
+    const SECTIONS = {
+      front: {
+        ids: FRONT_STRUCTURE.flatMap((sub) => sub.ids),
+      },
+      side: {
+        ids: SIDE_IDS,
+      },
+      back: {
+        ids: BACK_STRUCTURE.flatMap((sub) => sub.ids),
+      },
+    };
+
+    // slotKey -> { section, slotId, status }
+    const slotState = {};
+
+    function slotKey(section, slotId) {
+      return `${section}-${slotId}`;
+    }
+
+    function makeSlotEl(section, slotId) {
+      const el = document.createElement("div");
+      el.className = "slot vacant" + (PWD_SLOT_IDS.has(slotId) ? " pwd" : "");
+      el.id = `slot-${slotKey(section, slotId)}`;
+      el.textContent = slotId;
+      el.title = `${section.charAt(0).toUpperCase() + section.slice(1)} ${slotId} — Vacant`;
+      el.style.cursor = "pointer";
+      el.addEventListener("click", () => handleSlotClick(section, slotId));
+      return el;
+    }
+
+    /* ------------------------------------------------------------------
+      SIMULATED confirm/leave — stands in for real hardware sensors.
+      Clicking a vacant slot "confirms parking": marks it occupied and
+      opens a /logs entry with timeIn. Clicking an occupied slot "leaves":
+      marks it vacant and closes that slot's open log with timeOut.
+      Swap this out once real sensors write to /slots directly — at that
+      point this whole click handler can go away, or be kept as a manual
+      override for staff.
+    ------------------------------------------------------------------ */
+    const TEST_CUSTOMER_NAMES = [
+      "Juan Dela Cruz", "Maria Clara", "Jose Rizal", "Ana Reyes",
+      "Mark Santos", "Liza Cruz", "Paolo Garcia", "Grace Mendoza",
+    ];
+
+    function randomTestCustomer() {
+      return TEST_CUSTOMER_NAMES[Math.floor(Math.random() * TEST_CUSTOMER_NAMES.length)];
+    }
+
+    async function handleSlotClick(section, slotId) {
+      const key = slotKey(section, slotId);
+      const current = slotState[key];
+      if (!current) return;
+
+      const slotRef = ref(rtdb, `slots/${section}/${slotId}`);
+
+      try {
+        if (current.status !== "occupied") {
+          // Confirm parking: open a new log, point the slot at it, mark occupied.
+          const logRef = push(ref(rtdb, "logs"));
+          await set(logRef, {
+            section,
+            slotId,
+            customerName: randomTestCustomer(),
+            timeIn: Date.now(),
+            timeOut: null,
+          });
+          await update(slotRef, { sensor: "occupied", activeLogId: logRef.key });
+        } else {
+          // Leave: close the open log (if we know which one) and mark vacant.
+          const activeLogId = current.activeLogId;
+          if (activeLogId) {
+            await update(ref(rtdb, `logs/${activeLogId}`), { timeOut: Date.now() });
+          }
+          await update(slotRef, { sensor: "vacant", activeLogId: null });
+        }
+      } catch (error) {
+        console.error("[ParkingMap] slot write failed:", error);
+        alert(
+          `Couldn't update this slot (${error.code || error.message}).\n` +
+          `This usually means the Realtime Database rules don't grant write access to ` +
+          `${current.status !== "occupied" ? "/logs" : "/logs or /slots"} for the signed-in user.`
+        );
+      }
+    }
+
+    // Build the empty grids for every section — every slot starts vacant
+    // until Realtime Database reports otherwise.
+    function buildGrids() {
+      // --- Front: sub-areas (left/right), each a single ordered grid ---
+      const frontHost = document.getElementById("front-subsections");
+      frontHost.innerHTML = "";
+      FRONT_STRUCTURE.forEach((sub) => {
+        const wrap = document.createElement("div");
+        wrap.className = "map-subsection";
+        wrap.id = `subsection-${sub.key}`;
+
+        const title = document.createElement("div");
+        title.className = "map-subsection-title";
+        title.innerHTML = `${sub.label} <span class="count-pill" id="pill-${sub.key}">–</span>`;
+        wrap.appendChild(title);
+
+        const grid = document.createElement("div");
+        grid.className = "slot-grid";
+        sub.ids.forEach((slotId) => {
+          const el = makeSlotEl("front", slotId);
+          grid.appendChild(el);
+          slotState[slotKey("front", slotId)] = { section: "front", slotId, status: "vacant" };
+        });
+        wrap.appendChild(grid);
+        frontHost.appendChild(wrap);
+      });
+
+      // --- Side: single flat grid ---
+      const sideGrid = document.getElementById("side-grid");
+      sideGrid.innerHTML = "";
+      SIDE_IDS.forEach((slotId) => {
+        const el = makeSlotEl("side", slotId);
+        sideGrid.appendChild(el);
+        slotState[slotKey("side", slotId)] = { section: "side", slotId, status: "vacant" };
+      });
+
+      // --- Back: sub-areas by vehicle type, flat grid each. Title now
+      // matches Front's pattern — label + inline count-pill — instead
+      // of a separate summary row plus a "(N slots)" plain-text title.
+      const backHost = document.getElementById("back-subsections");
+      backHost.innerHTML = "";
+
+      BACK_STRUCTURE.forEach((sub) => {
+        const wrap = document.createElement("div");
+        wrap.className = "map-subsection";
+        wrap.id = `subsection-${sub.key}`;
+
+        const title = document.createElement("div");
+        title.className = "map-subsection-title";
+        title.innerHTML = `${sub.label} <span class="count-pill" id="pill-${sub.key}">–</span>`;
+        wrap.appendChild(title);
+
+        const grid = document.createElement("div");
+        grid.className = "slot-grid";
+        sub.ids.forEach((slotId) => {
+          const el = makeSlotEl("back", slotId);
+          grid.appendChild(el);
+          slotState[slotKey("back", slotId)] = { section: "back", slotId, status: "vacant" };
+        });
+        wrap.appendChild(grid);
+        backHost.appendChild(wrap);
+      });
+    }
+
+    function renderSlot(key) {
+      const { section, slotId, status } = slotState[key];
+      const el = document.getElementById(`slot-${key}`);
+      if (!el) return;
+      el.className = `slot ${status}` + (PWD_SLOT_IDS.has(slotId) ? " pwd" : "");
+      const label = status.charAt(0).toUpperCase() + status.slice(1);
+      el.title = `${section.charAt(0).toUpperCase() + section.slice(1)} ${slotId} — ${label}${PWD_SLOT_IDS.has(slotId) ? " (PWD)" : ""}`;
+    }
+
+    function updateCounters() {
+      let totalAvailable = 0;
+      let totalOccupied = 0;
+
+      Object.keys(SECTIONS).forEach((section) => {
+        let available = 0;
+        let occupied = 0;
+
+        Object.values(slotState).forEach((slot) => {
+          if (slot.section !== section) return;
+          if (slot.status === "occupied") occupied++;
+          else available++;
+        });
+
+        const availEl = document.getElementById(`${section}-available`);
+        const occEl = document.getElementById(`${section}-occupied`);
+        if (availEl) availEl.textContent = available;
+        if (occEl) occEl.textContent = occupied;
+
+        totalAvailable += available;
+        totalOccupied += occupied;
+      });
+
+      // Front sub-area available-count pills
+      FRONT_STRUCTURE.forEach((sub) => {
+        const available = sub.ids.filter((id) => slotState[slotKey("front", id)]?.status !== "occupied").length;
+        const pill = document.getElementById(`pill-${sub.key}`);
+        if (pill) pill.textContent = `${available} available`;
+      });
+
+      // Back sub-area (vehicle type) available-count pills — same
+      // "N available" format as Front's pills now.
+      BACK_STRUCTURE.forEach((sub) => {
+        const available = sub.ids.filter((id) => slotState[slotKey("back", id)]?.status !== "occupied").length;
+        const pill = document.getElementById(`pill-${sub.key}`);
+        if (pill) pill.textContent = `${available} available`;
+      });
+
+      const totalSlots = Object.values(SECTIONS).reduce((sum, s) => sum + s.ids.length, 0);
+      document.getElementById("total-count").textContent = totalSlots;
+      document.getElementById("available-count").textContent = totalAvailable;
+      document.getElementById("occupied-count").textContent = totalOccupied;
+    }
+
+    function setLiveStatus(connected, reason) {
+      const pill = document.getElementById("live-pill");
+      if (connected) {
+        pill.classList.remove("offline");
+        pill.innerHTML = `<span class="live-dot"></span> Live`;
+      } else {
+        pill.classList.add("offline");
+        pill.innerHTML = `<span class="live-dot"></span> Connection lost`;
+        if (reason) {
+          document.getElementById("last-updated").textContent = `Reason: ${reason}`;
+        }
+      }
+    }
+
+    function stampUpdatedTime() {
+      const now = new Date();
+      document.getElementById("last-updated").textContent =
+        `Last update: ${now.toLocaleTimeString()}`;
+    }
+
+    // snapshotVal is the whole /slots tree: { front: { F1: {...}, ... }, side: {...}, back: {...} }
+    function applySnapshotVal(snapshotVal) {
+      if (DEBUG) {
+        console.log(
+          '[ParkingMap] snapshot fired — front.F1 =',
+          snapshotVal?.front?.F1,
+          'back.BC1 =',
+          snapshotVal?.back?.BC1
+        );
+      }
+
+      Object.entries(SECTIONS).forEach(([section, { ids }]) => {
+        const sectionData = (snapshotVal && snapshotVal[section]) || {};
+        ids.forEach((slotId) => {
+          const node = sectionData[slotId];
+          const status = node && node.sensor === "occupied" ? "occupied" : "vacant";
+          const key = slotKey(section, slotId);
+          slotState[key] = { section, slotId, status, activeLogId: node?.activeLogId || null };
+          renderSlot(key);
+        });
+      });
+
+      updateCounters();
+      setLiveStatus(true);
+      stampUpdatedTime();
+    }
+
+    buildGrids();
+    updateCounters();
+
+    // Guard so we only ever attach ONE onValue listener to /slots, even
+    // if onAuthStateChanged fires more than once (initial load, token
+    // refresh, etc.). Without this guard, every extra fire attaches
+    // another listener stacked on top of the old one, and stale
+    // callbacks can end up racing fresh ones — which is what was
+    // making F1 appear stuck as "occupied" after the DB already
+    // updated to "vacant".
+    let listenerAttached = false;
+
+    function startListening() {
+      if (listenerAttached) {
+        if (DEBUG) console.log('[ParkingMap] startListening() called again — ignoring, already attached.');
+        return;
+      }
+      listenerAttached = true;
+
+      onValue(
+        ref(rtdb, "slots"),
+        (snapshot) => applySnapshotVal(snapshot.val()),
+        (error) => {
+          console.error("Realtime Database listener error:", error);
+          setLiveStatus(false, error.code || error.message);
+        }
+      );
+    }
+
+    // Show the signed-in account's name + photo in the header, and only
+    // start the live listener once auth state is known (avoids
+    // permission-denied errors if your database rules require auth != null).
+    const nameEl = document.getElementById("user-name");
+    const avatarImg = document.getElementById("profile-avatar-img");
+
+    // Mirrors Settings.js exactly: reads staff/{uid}.name and .photoURL
+    // from Firestore instead of falling back to defaults, so Settings,
+    // Dashboard, and Live Parking Map all show the same identity and
+    // the same profile photo the user set on the Settings page.
+    async function loadProfile(uid) {
+      try {
+        const staffDoc = await getDoc(doc(db, "staff", uid));
+        const data = staffDoc.exists() ? staffDoc.data() : null;
+        nameEl.textContent = data?.name ?? "User";
+
+        if (data?.photoURL) {
+          avatarImg.src = data.photoURL;
+          avatarImg.style.display = "block";
+        } else {
+          avatarImg.style.display = "none";
+        }
+      } catch (e) {
+        console.error("[ParkingMap] Failed to load user profile:", e);
+        nameEl.textContent = "User";
+        avatarImg.style.display = "none";
+      }
+    }
+
+    onAuthStateChanged(auth, (user) => {
+      if (user) {
+        loadProfile(user.uid);
+      } else {
+        nameEl.textContent = "Not signed in";
+        avatarImg.style.display = "none";
+      }
+      startListening();
+    });
+  </script>
+</body>
+</html>

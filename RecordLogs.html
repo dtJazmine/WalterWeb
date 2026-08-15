@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+  <script src="theme.js"></script>
+
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>WalterMart - Record Logs</title>
@@ -11,7 +13,7 @@
 </head>
 <body>
   <div class="dashboard-container">
-    
+
     <!-- LEFT SIDEBAR -->
     <aside class="sidebar">
       <div class="sidebar-brand">
@@ -24,9 +26,8 @@
 
     <nav class="sidebar-menu">
         <span class="menu-category">DASHBOARDS</span>
-        <!-- FIX: Added Dashboard.html here so you can go back -->
         <a href="Dashboard.html" class="menu-item">Dashboard Overview</a>
-        <a href="#" class="menu-item">Live Parking Map</a>
+        <a href="ParkingMap.html" class="menu-item">Live Parking Map</a>
 
         <span class="menu-category">ADMINISTRATION</span>
         <a href="UserList.html" class="menu-item">User List</a>
@@ -40,7 +41,7 @@
 
     <!-- MAIN CONTENT CONTAINER -->
     <main class="main-content">
-      
+
       <!-- TOP HEADER -->
       <header class="content-header">
         <div class="header-title">
@@ -51,18 +52,22 @@
 
       <!-- DATA MANAGEMENT WRAPPER -->
       <div class="table-card">
-        
+
         <!-- Search and Sort Filters Bar -->
         <div class="filter-bar">
           <div class="search-box">
             <span class="search-icon">🔍</span>
-            <input type="text" placeholder="Search ..." />
+            <input type="text" id="search-input" placeholder="Search customer or parking lot..." />
           </div>
-          
+
           <div class="sort-box">
             <label>Sort:</label>
-            <select class="dropdown-select-logs">
-              <option>Default</option>
+            <select class="dropdown-select-logs" id="sort-select">
+              <option value="default">Default</option>
+              <option value="newest">Newest first</option>
+              <option value="oldest">Oldest first</option>
+              <option value="customer">Customer (A-Z)</option>
+              <option value="lot">Parking lot (A-Z)</option>
             </select>
           </div>
         </div>
@@ -80,8 +85,187 @@
                 <th>TIME OUT</th>
                 <th>TOTAL TIME</th>
               </tr>
+            </thead>
+            <tbody id="logs-tbody">
+              <tr>
+                <td colspan="7" style="text-align:center; color:#a0aec0; padding:28px 0;">Loading…</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Footer: record count + pagination -->
+        <div class="table-footer">
+          <span class="records-count" id="records-count">0 records</span>
+          <div class="pagination-controls" id="pagination-controls"></div>
+        </div>
+
       </div>
     </main>
   </div>
+
+  <script type="module">
+    import { auth, rtdb } from "./firebase.js";
+    import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+    import { ref, onValue } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+
+    /* ------------------------------------------------------------------
+       /logs/{logId} — written by ParkingMap.html's click-to-simulate
+       confirm/leave flow (stands in for real hardware/app events until
+       those exist): { section, slotId, customerName, timeIn, timeOut }
+    ------------------------------------------------------------------ */
+
+    const PAGE_SIZE = 10;
+    let allRows = [];      // full, unfiltered rows built from /logs
+    let filteredRows = []; // after search + sort
+    let currentPage = 1;
+
+    function formatLot(section, slotId) {
+      const label = section.charAt(0).toUpperCase() + section.slice(1);
+      return `${label} - ${slotId}`;
+    }
+
+    function formatDuration(timeIn, timeOut) {
+      if (!timeOut) return "In progress";
+      const mins = Math.max(0, Math.round((timeOut - timeIn) / 60000));
+      const h = Math.floor(mins / 60);
+      const m = mins % 60;
+      if (h === 0) return `${m}m`;
+      return `${h}h ${m}m`;
+    }
+
+    function buildRows(logsObj) {
+      return Object.entries(logsObj || {}).map(([logId, log]) => ({
+        logId,
+        shortId: `LOG-${logId.slice(-6).toUpperCase()}`,
+        customer: log.customerName || "Unknown",
+        lot: formatLot(log.section, log.slotId),
+        timeIn: log.timeIn || 0,
+        timeOut: log.timeOut || null,
+        dateLabel: log.timeIn ? new Date(log.timeIn).toLocaleDateString() : "—",
+        timeInLabel: log.timeIn ? new Date(log.timeIn).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—",
+        timeOutLabel: log.timeOut ? new Date(log.timeOut).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—",
+        totalTimeLabel: formatDuration(log.timeIn, log.timeOut),
+      }));
+    }
+
+    function applySearchAndSort() {
+      const query = document.getElementById("search-input").value.trim().toLowerCase();
+      const sortMode = document.getElementById("sort-select").value;
+
+      filteredRows = !query
+        ? [...allRows]
+        : allRows.filter((r) =>
+            r.customer.toLowerCase().includes(query) ||
+            r.lot.toLowerCase().includes(query) ||
+            r.shortId.toLowerCase().includes(query)
+          );
+
+      switch (sortMode) {
+        case "newest":
+          filteredRows.sort((a, b) => b.timeIn - a.timeIn);
+          break;
+        case "oldest":
+          filteredRows.sort((a, b) => a.timeIn - b.timeIn);
+          break;
+        case "customer":
+          filteredRows.sort((a, b) => a.customer.localeCompare(b.customer));
+          break;
+        case "lot":
+          filteredRows.sort((a, b) => a.lot.localeCompare(b.lot));
+          break;
+        default:
+          filteredRows.sort((a, b) => b.timeIn - a.timeIn); // most recent activity first by default
+      }
+
+      currentPage = 1;
+      renderTable();
+    }
+
+    function renderTable() {
+      const tbody = document.getElementById("logs-tbody");
+      const totalPages = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE));
+      currentPage = Math.min(currentPage, totalPages);
+
+      const start = (currentPage - 1) * PAGE_SIZE;
+      const pageRows = filteredRows.slice(start, start + PAGE_SIZE);
+
+      if (pageRows.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:#a0aec0; padding:28px 0;">No records found.</td></tr>`;
+      } else {
+        tbody.innerHTML = pageRows.map((r) => `
+          <tr>
+            <td>${r.shortId}</td>
+            <td>${r.customer}</td>
+            <td>${r.lot}</td>
+            <td>${r.dateLabel}</td>
+            <td>${r.timeInLabel}</td>
+            <td>${r.timeOutLabel}</td>
+            <td>${r.totalTimeLabel}</td>
+          </tr>
+        `).join("");
+      }
+
+      document.getElementById("records-count").textContent =
+        `${filteredRows.length} record${filteredRows.length === 1 ? "" : "s"}`;
+
+      renderPagination(totalPages);
+    }
+
+    function renderPagination(totalPages) {
+      const host = document.getElementById("pagination-controls");
+      host.innerHTML = "";
+
+      const prev = document.createElement("button");
+      prev.className = "pag-btn";
+      prev.textContent = "‹";
+      prev.disabled = currentPage === 1;
+      prev.addEventListener("click", () => { currentPage--; renderTable(); });
+      host.appendChild(prev);
+
+      for (let p = 1; p <= totalPages; p++) {
+        const btn = document.createElement("button");
+        btn.className = "pag-btn" + (p === currentPage ? " active-page" : "");
+        btn.textContent = p;
+        btn.addEventListener("click", () => { currentPage = p; renderTable(); });
+        host.appendChild(btn);
+      }
+
+      const next = document.createElement("button");
+      next.className = "pag-btn";
+      next.textContent = "›";
+      next.disabled = currentPage === totalPages;
+      next.addEventListener("click", () => { currentPage++; renderTable(); });
+      host.appendChild(next);
+    }
+
+    let listenerAttached = false;
+
+    function startListening() {
+      if (listenerAttached) return;
+      listenerAttached = true;
+
+      onValue(
+        ref(rtdb, "logs"),
+        (snapshot) => {
+          allRows = buildRows(snapshot.val());
+          applySearchAndSort();
+        },
+        (error) => {
+          console.error("[RecordLogs] /logs listener error:", error);
+          document.getElementById("logs-tbody").innerHTML =
+            `<tr><td colspan="7" style="text-align:center; color:#c53030; padding:28px 0;">
+              Couldn't load records (${error.code || error.message}). This usually means the
+              Realtime Database rules don't grant access to <code>/logs</code> for the signed-in user.
+            </td></tr>`;
+        }
+      );
+    }
+
+    onAuthStateChanged(auth, () => startListening());
+
+    document.getElementById("search-input").addEventListener("input", applySearchAndSort);
+    document.getElementById("sort-select").addEventListener("change", applySearchAndSort);
+  </script>
 </body>
 </html>

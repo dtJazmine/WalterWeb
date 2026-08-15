@@ -1,0 +1,193 @@
+/* ParkingMap.css — extends Dashboard.css's design tokens.
+   Load AFTER Dashboard.css so shared classes (.card, .card-header,
+   .stat-box, .dot, .chart-legend, etc.) are already defined. */
+
+/* --- Section header row for each floor-plan (Front / Side / Back) --- */
+.map-section {
+  margin-bottom: 20px;
+}
+
+.map-section:last-child {
+  margin-bottom: 0;
+}
+
+.map-section-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.map-section-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.map-section-title h3 {
+  font-size: 15px;
+  color: #2d3748;
+  font-weight: 700;
+}
+
+.map-section-title .section-badge {
+  font-size: 10px;
+  font-weight: 700;
+  color: #a0aec0;
+  background: #f4f6fa;
+  border: 1px solid #e2e8f0;
+  border-radius: 20px;
+  padding: 2px 10px;
+}
+
+.map-section-counts {
+  display: flex;
+  gap: 14px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #4a5568;
+}
+
+.map-section-counts span.count-value {
+  font-weight: 800;
+  color: #2d3748;
+  margin-left: 4px;
+}
+
+/* --- Slot grid (the "floor plan") --- */
+.slot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
+  gap: 6px;
+}
+
+.slot {
+  aspect-ratio: 1 / 1;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  color: white;
+  background: #cbd5e0; /* default: no data yet */
+  transition: background-color 0.25s ease, transform 0.15s ease;
+  cursor: default;
+  user-select: none;
+}
+
+.slot:hover {
+  transform: scale(1.08);
+}
+
+.slot.vacant {
+  background: #00c853;
+}
+
+.slot.occupied {
+  background: #e53e3e;
+}
+
+.slot.offline {
+  background: #e2e8f0;
+  color: #a0aec0;
+}
+
+/* --- Legend + live status pill (top of page) --- */
+.map-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 18px;
+}
+
+.map-legend {
+  display: flex;
+  gap: 18px;
+  font-size: 12px;
+}
+
+.live-pill {
+  /* Was `display: flex`, which — with no parent flex container around
+     it — becomes a block-level flex box and stretches to fill the
+     available width (that's why it read as one long bar). inline-flex
+     plus width: fit-content keeps it hugging the "● Live" content. */
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #2f855a;
+  background: #f0fff4;
+  border: 1px solid #9ae6b4;
+  border-radius: 20px; /* was "20 px" — the stray space made this an invalid, ignored declaration */
+  padding: 5px 12px;
+  white-space: nowrap;
+}
+
+.live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #38a169;
+  box-shadow: 0 0 0 0 rgba(56, 161, 105, 0.6);
+  animation: livePulse 1.6s infinite;
+  flex-shrink: 0;
+}
+
+.live-pill.offline {
+  color: #c53030;
+  background: #fff5f5;
+  border-color: #feb2b2;
+}
+
+.live-pill.offline .live-dot {
+  background: #e53e3e;
+  box-shadow: 0 0 0 0 rgba(229, 62, 62, 0.6);
+  animation: livePulseRed 1.6s infinite;
+}
+
+/* Dark mode: swap the green/red-tinted pill for a neutral gray one that
+   fits the dark UI. The status dot stays green/red so "live" vs
+   "connection lost" is still readable at a glance. */
+.dark-mode .live-pill {
+  color: #d1d5db;
+  background: #374151;
+  border-color: #4b5563;
+}
+
+.dark-mode .live-pill.offline {
+  color: #fca5a5;
+  background: #3f2626;
+  border-color: #5c3a3a;
+}
+
+@keyframes livePulse {
+  0%   { box-shadow: 0 0 0 0 rgba(56, 161, 105, 0.5); }
+  70%  { box-shadow: 0 0 0 6px rgba(56, 161, 105, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(56, 161, 105, 0); }
+}
+
+@keyframes livePulseRed {
+  0%   { box-shadow: 0 0 0 0 rgba(229, 62, 62, 0.5); }
+  70%  { box-shadow: 0 0 0 6px rgba(229, 62, 62, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(229, 62, 62, 0); }
+}
+
+.last-updated {
+  font-size: 10px;
+  color: #a0aec0;
+  margin-left: 10px;
+}
+
+/* --- Summary stat row at the top (mirrors Free Parking Stats box) --- */
+.map-summary-row {
+  display: flex;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.map-summary-row .stat-box {
+  background: white;
+}
