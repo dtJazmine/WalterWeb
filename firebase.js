@@ -3,7 +3,7 @@ import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-aut
 import { getFirestore } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getDatabase } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 
-const firebaseConfig = {
+export const firebaseConfig = {
   apiKey: "AIzaSyDOqcoWfzB6vL0En3AdK_yj-uClKPwzJPI",
   authDomain: "qr-based-real-time-monitoring.firebaseapp.com",
   projectId: "qr-based-real-time-monitoring",
@@ -23,4 +23,4 @@ export const db = getFirestore(app);
 export const rtdb = getDatabase(
     app,
     "https://qr-based-real-time-monitoring-default-rtdb.asia-southeast1.firebasedatabase.app"
-);
+); 

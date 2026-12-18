@@ -46,6 +46,25 @@
       color: #f3f4f6;
     }
 
+    /* --- Header avatar placeholder: swapped the 👤 emoji for a crisp
+       inline SVG silhouette (same style/shape as the profile-photo
+       placeholder below) so it scales cleanly and matches the icon
+       language used across the rest of the page. Centered and colored
+       white to sit on the purple/ash widget-avatar background, in both
+       light and dark mode. --- */
+    #header-avatar-placeholder {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 100%;
+      color: #fff;
+    }
+    #header-avatar-placeholder svg {
+      width: 60%;
+      height: 60%;
+    }
+
     /* --- Profile Photo icons: swap the emoji glyphs for crisp inline
        SVG icons that inherit color and scale cleanly at any size. ---
        Explicit background + a higher-contrast gray for the icon itself,
@@ -213,6 +232,7 @@
         <span class="menu-category">DASHBOARDS</span>
         <a href="Dashboard.html" class="menu-item">Dashboard Overview</a>
         <a href="ParkingMap.html" class="menu-item">Live Parking Map</a>
+        <a href="ParkingAlerts.html" class="menu-item">Parking Slot Alerts</a>
 
         <span class="menu-category">ADMINISTRATION</span>
         <a href="UserList.html" class="menu-item">User List</a>
@@ -242,7 +262,12 @@
           <span id="profile-name">Loading...</span>
           <div class="widget-avatar" id="header-avatar">
             <img id="header-avatar-img" src="" alt="" style="display:none; width:100%; height:100%; object-fit:cover; border-radius:50%;" />
-            <span id="header-avatar-placeholder">👤</span>
+            <span id="header-avatar-placeholder">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="8" r="4"/>
+                <path d="M4 20c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/>
+              </svg>
+            </span>
           </div>
         </div>
       </header>
@@ -432,5 +457,7 @@
   <script type="module" src="firebase.js"></script>
   <script type="module" src="presence.js"></script>
   <script type="module" src="Settings.js"></script>
+  <script type="module" src="alertsBadge.js"></script>
+  <script type="module" src="rbac.js"></script>
 </body>
 </html>

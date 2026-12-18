@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>QR-Based Web</title>
+</head>
+<body>
+  <p>Loading...</p>
+
+  <script type="module">
+    import { auth } from "./firebase.js";
+    import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+
+    onAuthStateChanged(auth, (user) => {
+      if (user) {
+        window.location.href = "Dashboard.html";
+      } else {
+        window.location.href = "LogInScreen.html";
+      }
+    });
+  </script>
+</body>
+</html>

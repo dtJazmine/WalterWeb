@@ -38,11 +38,23 @@
   // flash of light mode on pages where dark mode is saved as on.
   applyClass(isDarkModeEnabled());
 
+  // Apply cached role synchronously before first paint so restricted
+  // sidebar links and table columns never flicker when switching pages.
+  const cachedRole = (sessionStorage.getItem("role") || "").trim().toLowerCase();
+  document.documentElement.dataset.role =
+    cachedRole === "manager" || cachedRole === "supervisor" ? cachedRole : "staff";
+
   function injectStyles() {
     if (document.getElementById("waltermart-dark-mode-styles")) return;
     const style = document.createElement("style");
     style.id = "waltermart-dark-mode-styles";
     style.textContent = `
+      html[data-role="staff"] a.menu-item[href*="customerlist" i],
+      html[data-role="staff"] #th-employee-id,
+      html[data-role="staff"] #th-customer,
+      html:not([data-role="manager"]) .users-table thead th:last-child {
+        display: none !important;
+      }
       html.dark-mode {
         color-scheme: dark;
         --wm-dark-gray: #2b2b2b;

@@ -8,6 +8,21 @@
   <title>WalterMart - Customer List</title>
   <link rel="stylesheet" href="Dashboard.css" />
   <link rel="stylesheet" href="LogsTable.css" />
+  <style>
+    /* Search icon: swapped the 🔍 emoji for a formal inline SVG glyph
+       that inherits color and scales cleanly instead of rendering as a
+       platform-specific emoji glyph. */
+    .search-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #94a3b8;
+    }
+    .search-icon svg {
+      width: 16px;
+      height: 16px;
+    }
+  </style>
 </head>
 <body>
   <div class="dashboard-container">
@@ -26,6 +41,7 @@
         <span class="menu-category">DASHBOARDS</span>
         <a href="Dashboard.html" class="menu-item">Dashboard Overview</a>
         <a href="ParkingMap.html" class="menu-item">Live Parking Map</a>
+        <a href="ParkingAlerts.html" class="menu-item">Parking Slot Alerts</a>
 
         <span class="menu-category">ADMINISTRATION</span>
         <a href="UserList.html" class="menu-item">User List</a>
@@ -51,7 +67,12 @@
         
         <div class="filter-bar">
           <div class="search-box">
-            <span class="search-icon">🔍</span>
+            <span class="search-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="7"/>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+              </svg>
+            </span>
             <input type="text" id="search-input" placeholder="Search by name or plate number..." />
           </div>
           
@@ -71,7 +92,7 @@
           <table class="logs-table">
             <thead>
               <tr>
-                <th>USER NAME</th>
+                <th>CUSTOMER NAME</th>
                 <th>CONTACT NUMBER</th>
                 <th>VEHICLE PLATE NUMBER</th>
                 <th>DATE REGISTERED</th>
@@ -89,5 +110,6 @@
 
   <script type="module" src="firebase.js"></script>
   <script type="module" src="CustomerList.js"></script>
+  <script type="module" src="alertsBadge.js"></script>
 </body>
 </html>

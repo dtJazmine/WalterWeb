@@ -24,14 +24,152 @@
 
       <h2>Forgot Password</h2>
 
-      <form class="login-form">
-        <input type="text" placeholder="Enter Employee ID" required />
+      <form class="login-form" id="forgot-form">
+        <input type="text" id="employeeid-input" placeholder="Enter Employee ID" required />
+
+        <p id="error-msg" style="color:#dc2626; font-size:0.85rem; display:none; margin:4px 0;"></p>
+        <p id="status-msg" style="color:#1a73e8; font-size:0.85rem; display:none; margin:4px 0;"></p>
         
-        <button type="submit">Send Request</button>
+        <button type="submit" id="send-btn">Send Request</button>
         <!-- Navigates back to the main login screen -->
-        <button type="button" class="btn-cancel" onclick="window.location.href='LogInScreen.html';">Cancel</button>
+        <button type="button" class="btn-cancel" id="cancel-btn">Cancel</button>
       </form>
     </div>
   </div>
+
+  <script type="module">
+    import { db } from "./firebase.js";
+    import {
+      collection,
+      query,
+      where,
+      getDocs,
+      addDoc,
+      doc,
+      onSnapshot,
+      serverTimestamp
+    } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+    const form = document.getElementById("forgot-form");
+    const empInput = document.getElementById("employeeid-input");
+    const sendBtn = document.getElementById("send-btn");
+    const cancelBtn = document.getElementById("cancel-btn");
+    const errorMsg = document.getElementById("error-msg");
+    const statusMsg = document.getElementById("status-msg");
+
+    let unsubscribeRequest = null;
+
+    function showError(text) {
+      statusMsg.style.display = "none";
+      errorMsg.textContent = text;
+      errorMsg.style.display = "block";
+    }
+
+    function showStatus(text) {
+      errorMsg.style.display = "none";
+      statusMsg.textContent = text;
+      statusMsg.style.display = "block";
+    }
+
+    function setWaitingState(waiting) {
+      empInput.disabled = waiting;
+      sendBtn.disabled = waiting;
+      sendBtn.textContent = waiting ? "Waiting for Approval..." : "Send Request";
+    }
+
+    function watchRequest(requestId) {
+      if (unsubscribeRequest) unsubscribeRequest();
+      sessionStorage.setItem("pendingResetRequestId", requestId);
+      setWaitingState(true);
+      showStatus("Request sent! Waiting for a manager to approve your request...");
+
+      unsubscribeRequest = onSnapshot(
+        doc(db, "passwordResetRequests", requestId),
+        (snap) => {
+          if (!snap.exists()) return;
+          const data = snap.data();
+
+          if (data.status === "approved") {
+            sessionStorage.removeItem("pendingResetRequestId");
+            if (unsubscribeRequest) unsubscribeRequest();
+            showStatus("Request approved! Redirecting...");
+            window.location.href = `NewPass.html?requestId=${encodeURIComponent(requestId)}`;
+          } else if (data.status === "denied") {
+            sessionStorage.removeItem("pendingResetRequestId");
+            if (unsubscribeRequest) unsubscribeRequest();
+            setWaitingState(false);
+            showError("Request denied. Your password reset request was declined by a manager.");
+          }
+        },
+        (err) => {
+          console.error("[ForgotPass] Request listener error:", err);
+          setWaitingState(false);
+          showError("Could not check request status. Please try again.");
+        }
+      );
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const employeeId = empInput.value.trim();
+      errorMsg.style.display = "none";
+      statusMsg.style.display = "none";
+
+      if (!employeeId) {
+        showError("Please enter your Employee ID.");
+        return;
+      }
+
+      setWaitingState(true);
+      sendBtn.textContent = "Sending...";
+
+      try {
+        const staffSnap = await getDocs(
+          query(collection(db, "staff"), where("employeeId", "==", employeeId))
+        );
+
+        if (staffSnap.empty) {
+          setWaitingState(false);
+          showError("Employee ID not found.");
+          return;
+        }
+
+        const staffDoc = staffSnap.docs[0];
+        const staffData = staffDoc.data();
+
+        const reqRef = await addDoc(collection(db, "passwordResetRequests"), {
+          uid: staffDoc.id,
+          employeeId: staffData.employeeId ?? employeeId,
+          name: staffData.name ?? "—",
+          email: staffData.email ?? "",
+          role: staffData.role ?? "staff",
+          status: "pending",
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+
+        watchRequest(reqRef.id);
+      } catch (err) {
+        console.error("[ForgotPass] Send request error:", err);
+        setWaitingState(false);
+        if (err.code === "permission-denied") {
+          showError("Permission denied by Firestore rules. Allow public create/read on 'passwordResetRequests' in Firebase Console.");
+        } else {
+          showError(`Failed to send request (${err.code || err.message}). Please try again.`);
+        }
+      }
+    });
+
+    cancelBtn.addEventListener("click", () => {
+      sessionStorage.removeItem("pendingResetRequestId");
+      if (unsubscribeRequest) unsubscribeRequest();
+      window.location.href = "LogInScreen.html";
+    });
+
+    const existingReqId = sessionStorage.getItem("pendingResetRequestId");
+    if (existingReqId) {
+      watchRequest(existingReqId);
+    }
+  </script>
 </body>
 </html>

@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <script src="theme.js"></script>
+  <script type="module" src="alertsBadge.js"></script>
 
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -10,6 +11,56 @@
   <link rel="stylesheet" href="Dashboard.css" />
   <!-- Controls layout specifications for the records page -->
   <link rel="stylesheet" href="LogsTable.css" />
+  <style>
+    /* Search icon: swapped the 🔍 emoji for a formal inline SVG glyph
+       that inherits color and scales cleanly instead of rendering as a
+       platform-specific emoji glyph. */
+    .search-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #94a3b8;
+    }
+    .search-icon svg {
+      width: 16px;
+      height: 16px;
+    }
+    /* Small colored dot for PARKED vs COMPLETED status, prefixed onto
+       the Total Time cell so an in-progress session is visually obvious
+       at a glance rather than just reading "In progress" as plain text. */
+    .status-dot {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      margin-right: 6px;
+    }
+    .status-dot.parked { background: #f5a524; }
+    .status-dot.completed { background: #22c55e; }
+    .slot-seq-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .slot-seq-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+    .slot-seq-tag {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: #edf2f7;
+      color: #4a5568;
+    }
+    .dark-mode .slot-seq-tag {
+      background: #374151;
+      color: #e2e8f0;
+    }
+  </style>
 </head>
 <body>
   <div class="dashboard-container">
@@ -28,6 +79,7 @@
         <span class="menu-category">DASHBOARDS</span>
         <a href="Dashboard.html" class="menu-item">Dashboard Overview</a>
         <a href="ParkingMap.html" class="menu-item">Live Parking Map</a>
+        <a href="ParkingAlerts.html" class="menu-item">Parking Slot Alerts</a>
 
         <span class="menu-category">ADMINISTRATION</span>
         <a href="UserList.html" class="menu-item">User List</a>
@@ -56,7 +108,12 @@
         <!-- Search and Sort Filters Bar -->
         <div class="filter-bar">
           <div class="search-box">
-            <span class="search-icon">🔍</span>
+            <span class="search-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="7"/>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+              </svg>
+            </span>
             <input type="text" id="search-input" placeholder="Search customer or parking lot..." />
           </div>
 
@@ -78,7 +135,7 @@
             <thead>
               <tr>
                 <th>LOG ID</th>
-                <th>CUSTOMER</th>
+                <th id="th-customer">CUSTOMER</th>
                 <th>PARKING LOT</th>
                 <th>DATE</th>
                 <th>TIME IN</th>
@@ -105,48 +162,122 @@
   </div>
 
   <script type="module">
-    import { auth, rtdb } from "./firebase.js";
-    import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+    import { db, rtdb } from "./firebase.js";
     import { ref, onValue } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+    import { collection, getDocs } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+    import { initRbac } from "./rbac.js";
 
     /* ------------------------------------------------------------------
-       /logs/{logId} — written by ParkingMap.html's click-to-simulate
-       confirm/leave flow (stands in for real hardware/app events until
-       those exist): { section, slotId, customerName, timeIn, timeOut }
+       REAL DATA SOURCE
+       /parkingLogs/{logId} — written by EntryCamera.ino / ExitCamera.ino
+       via the FirebaseESP32 library (confirmed against the actual
+       firmware, not guessed). Each record already comes pre-formatted:
+
+         {
+           logId:       string  // same as the key, e.g. "LOG_1735000000"
+           accountId:   string  // key into /registeredUsers
+           customerName:string  // denormalized onto the log at entry time
+                                 // — no join against /registeredUsers needed
+           parkingSlot: string  // "Pending" until the Arduino reports a
+                                 // slot sensor trigger, then "Slot N"
+           date:        string  // "YYYY-MM-DD", set at entry
+           timeIn:      string  // "hh:mm AM/PM", pre-formatted by firmware
+           timeOut:     string  // "--" until exit scan, then "hh:mm AM/PM"
+           totalTime:   string  // "--" until exit scan, then "Xh Ym"
+           entryEpoch:  number  // epoch SECONDS — used here only for sorting
+           status:      "PARKED" | "COMPLETED"
+         }
+
+       NOTE: /parkingLogs is currently only reachable from this page if
+       your database rules grant authenticated reads on that path — see
+       database.rules.json. The ESP32 firmware bypasses rules entirely
+       via its legacy secret, so it can write regardless; a normal signed-
+       in admin session cannot read without an explicit rule.
     ------------------------------------------------------------------ */
 
     const PAGE_SIZE = 10;
-    let allRows = [];      // full, unfiltered rows built from /logs
+    let allRows = [];      // full, unfiltered rows built from /parkingLogs
     let filteredRows = []; // after search + sort
     let currentPage = 1;
+    let canViewCustomerNames = false;
+    let latestLogsObj = null;
+    const registeredPhoneByAccountId = new Map();
 
-    function formatLot(section, slotId) {
-      const label = section.charAt(0).toUpperCase() + section.slice(1);
-      return `${label} - ${slotId}`;
+    // Basic HTML-escaping so values pulled from the database (customer
+    // names, slot labels, etc.) can never be interpreted as markup when
+    // injected via innerHTML. Without this, a maliciously-crafted
+    // customerName/accountId could execute script in an admin's browser
+    // the moment this table renders (stored XSS).
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, (c) => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;",
+      }[c]));
     }
 
-    function formatDuration(timeIn, timeOut) {
-      if (!timeOut) return "In progress";
-      const mins = Math.max(0, Math.round((timeOut - timeIn) / 60000));
-      const h = Math.floor(mins / 60);
-      const m = mins % 60;
-      if (h === 0) return `${m}m`;
-      return `${h}h ${m}m`;
+    function resolveCustomerDisplay(log) {
+      const rawName = typeof log.customerName === "string" ? log.customerName.trim() : "";
+      if (rawName && rawName.toLowerCase() !== "unknown") {
+        return rawName;
+      }
+      const directPhone =
+        (typeof log.phoneNumber === "string" && log.phoneNumber.trim()) ||
+        (typeof log.contactNumber === "string" && log.contactNumber.trim()) ||
+        "";
+      if (directPhone) return directPhone;
+
+      const accId = typeof log.accountId === "string" ? log.accountId.trim() : "";
+      if (accId && registeredPhoneByAccountId.has(accId)) {
+        return registeredPhoneByAccountId.get(accId);
+      }
+      return "Unknown";
+    }
+
+    function normalizeSlotHistory(log) {
+      const raw = log.slotHistory ?? log.slotChanges ?? log.slots ?? null;
+      if (!raw) return [];
+      const items = Array.isArray(raw)
+        ? raw
+        : Object.values(raw);
+      return items
+        .filter((item) => item && typeof item === "object")
+        .map((item) => ({
+          slot: String(item.slot || item.parkingSlot || "—"),
+          timeIn: item.timeIn && item.timeIn !== "--" ? String(item.timeIn) : "—",
+          timeOut: item.timeOut && item.timeOut !== "--" ? String(item.timeOut) : "—",
+          epoch: Number(item.timeInEpoch || item.epoch || 0),
+        }))
+        .sort((a, b) => a.epoch - b.epoch);
     }
 
     function buildRows(logsObj) {
-      return Object.entries(logsObj || {}).map(([logId, log]) => ({
-        logId,
-        shortId: `LOG-${logId.slice(-6).toUpperCase()}`,
-        customer: log.customerName || "Unknown",
-        lot: formatLot(log.section, log.slotId),
-        timeIn: log.timeIn || 0,
-        timeOut: log.timeOut || null,
-        dateLabel: log.timeIn ? new Date(log.timeIn).toLocaleDateString() : "—",
-        timeInLabel: log.timeIn ? new Date(log.timeIn).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—",
-        timeOutLabel: log.timeOut ? new Date(log.timeOut).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—",
-        totalTimeLabel: formatDuration(log.timeIn, log.timeOut),
-      }));
+      return Object.entries(logsObj || {}).map(([logId, log]) => {
+        const slotHistory = normalizeSlotHistory(log);
+        const lotSummary = slotHistory.length > 0
+          ? slotHistory.map((s) => s.slot).join(" → ")
+          : (log.parkingSlot || "Pending");
+
+        return {
+          logId,
+          // logId itself is already meaningful ("LOG_<epochSeconds>"), no
+          // need to hash/slice it the way the old placeholder data did.
+          displayId: (log.logId || logId).replace(/^LOG_/, "LOG-"),
+          customer: resolveCustomerDisplay(log),
+          lot: lotSummary,
+          slotHistory,
+          dateLabel: log.date || "—",
+          timeInLabel: log.timeIn || "—",
+          timeOutLabel: log.timeOut && log.timeOut !== "--" ? log.timeOut : "—",
+          totalTimeLabel: log.totalTime && log.totalTime !== "--" ? log.totalTime : "In progress",
+          status: log.status === "COMPLETED" ? "completed" : "parked",
+          // entryEpoch is seconds; only used as a stable sort key, never
+          // displayed directly (date/timeIn strings are shown instead).
+          sortEpoch: Number(log.entryEpoch) || 0,
+        };
+      });
     }
 
     function applySearchAndSort() {
@@ -156,17 +287,17 @@
       filteredRows = !query
         ? [...allRows]
         : allRows.filter((r) =>
-            r.customer.toLowerCase().includes(query) ||
+            (canViewCustomerNames && r.customer.toLowerCase().includes(query)) ||
             r.lot.toLowerCase().includes(query) ||
-            r.shortId.toLowerCase().includes(query)
+            r.displayId.toLowerCase().includes(query)
           );
 
       switch (sortMode) {
         case "newest":
-          filteredRows.sort((a, b) => b.timeIn - a.timeIn);
+          filteredRows.sort((a, b) => b.sortEpoch - a.sortEpoch);
           break;
         case "oldest":
-          filteredRows.sort((a, b) => a.timeIn - b.timeIn);
+          filteredRows.sort((a, b) => a.sortEpoch - b.sortEpoch);
           break;
         case "customer":
           filteredRows.sort((a, b) => a.customer.localeCompare(b.customer));
@@ -175,11 +306,42 @@
           filteredRows.sort((a, b) => a.lot.localeCompare(b.lot));
           break;
         default:
-          filteredRows.sort((a, b) => b.timeIn - a.timeIn); // most recent activity first by default
+          filteredRows.sort((a, b) => b.sortEpoch - a.sortEpoch); // most recent activity first by default
       }
 
       currentPage = 1;
       renderTable();
+    }
+
+    function renderSlotCell(r) {
+      if (!r.slotHistory || r.slotHistory.length <= 1) {
+        return escapeHtml(r.lot);
+      }
+      return `<div class="slot-seq-list">${r.slotHistory
+        .map((s, idx) => `<div class="slot-seq-item"><span class="slot-seq-tag">#${idx + 1}</span><span>${escapeHtml(s.slot)}</span></div>`)
+        .join("")}</div>`;
+    }
+
+    function renderTimeInCell(r) {
+      if (!r.slotHistory || r.slotHistory.length <= 1) {
+        return escapeHtml(r.timeInLabel);
+      }
+      const gateLine = `<div class="slot-seq-item"><span class="slot-seq-tag">Gate</span><span>${escapeHtml(r.timeInLabel)}</span></div>`;
+      const slotLines = r.slotHistory
+        .map((s) => `<div class="slot-seq-item"><span class="slot-seq-tag">${escapeHtml(s.slot)}</span><span>${escapeHtml(s.timeIn)}</span></div>`)
+        .join("");
+      return `<div class="slot-seq-list">${gateLine}${slotLines}</div>`;
+    }
+
+    function renderTimeOutCell(r) {
+      if (!r.slotHistory || r.slotHistory.length <= 1) {
+        return escapeHtml(r.timeOutLabel);
+      }
+      const slotLines = r.slotHistory
+        .map((s) => `<div class="slot-seq-item"><span class="slot-seq-tag">${escapeHtml(s.slot)}</span><span>${escapeHtml(s.timeOut)}</span></div>`)
+        .join("");
+      const gateLine = `<div class="slot-seq-item"><span class="slot-seq-tag">Gate</span><span>${escapeHtml(r.timeOutLabel)}</span></div>`;
+      return `<div class="slot-seq-list">${slotLines}${gateLine}</div>`;
     }
 
     function renderTable() {
@@ -190,18 +352,19 @@
       const start = (currentPage - 1) * PAGE_SIZE;
       const pageRows = filteredRows.slice(start, start + PAGE_SIZE);
 
+      const colCount = canViewCustomerNames ? 7 : 6;
       if (pageRows.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:#a0aec0; padding:28px 0;">No records found.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="${colCount}" style="text-align:center; color:#a0aec0; padding:28px 0;">No records found.</td></tr>`;
       } else {
         tbody.innerHTML = pageRows.map((r) => `
           <tr>
-            <td>${r.shortId}</td>
-            <td>${r.customer}</td>
-            <td>${r.lot}</td>
-            <td>${r.dateLabel}</td>
-            <td>${r.timeInLabel}</td>
-            <td>${r.timeOutLabel}</td>
-            <td>${r.totalTimeLabel}</td>
+            <td>${escapeHtml(r.displayId)}</td>
+            ${canViewCustomerNames ? `<td>${escapeHtml(r.customer)}</td>` : ""}
+            <td>${renderSlotCell(r)}</td>
+            <td>${escapeHtml(r.dateLabel)}</td>
+            <td>${renderTimeInCell(r)}</td>
+            <td>${renderTimeOutCell(r)}</td>
+            <td><span class="status-dot ${r.status}"></span>${escapeHtml(r.totalTimeLabel)}</td>
           </tr>
         `).join("");
       }
@@ -241,31 +404,88 @@
 
     let listenerAttached = false;
 
+    function loadRegisteredPhoneLookup() {
+      // Load from RTDB /registeredUsers
+      onValue(
+        ref(rtdb, "registeredUsers"),
+        (snap) => {
+          const val = snap.val() || {};
+          Object.entries(val).forEach(([accId, data]) => {
+            const phone = data?.phoneNumber || data?.contactNumber || data?.phone;
+            if (phone && String(phone).trim()) {
+              registeredPhoneByAccountId.set(accId, String(phone).trim());
+            }
+          });
+          if (latestLogsObj) {
+            allRows = buildRows(latestLogsObj);
+            applySearchAndSort();
+          }
+        },
+        (err) => console.warn("[RecordLogs] /registeredUsers lookup skipped:", err?.code || err?.message)
+      );
+
+      // Also load from Firestore users collection (used by CustomerList)
+      getDocs(collection(db, "users"))
+        .then((qs) => {
+          qs.forEach((docSnap) => {
+            const data = docSnap.data();
+            const phone = data?.phoneNumber || data?.contactNumber || data?.phone;
+            if (phone && String(phone).trim()) {
+              registeredPhoneByAccountId.set(docSnap.id, String(phone).trim());
+            }
+          });
+          if (latestLogsObj) {
+            allRows = buildRows(latestLogsObj);
+            applySearchAndSort();
+          }
+        })
+        .catch((err) => console.warn("[RecordLogs] Firestore users lookup skipped:", err?.code || err?.message));
+    }
+
     function startListening() {
       if (listenerAttached) return;
       listenerAttached = true;
 
+      if (canViewCustomerNames) {
+        loadRegisteredPhoneLookup();
+      }
+
       onValue(
-        ref(rtdb, "logs"),
+        ref(rtdb, "parkingLogs"),
         (snapshot) => {
-          allRows = buildRows(snapshot.val());
+          latestLogsObj = snapshot.val();
+          allRows = buildRows(latestLogsObj);
           applySearchAndSort();
         },
         (error) => {
-          console.error("[RecordLogs] /logs listener error:", error);
+          console.error("[RecordLogs] /parkingLogs listener error:", error);
           document.getElementById("logs-tbody").innerHTML =
             `<tr><td colspan="7" style="text-align:center; color:#c53030; padding:28px 0;">
-              Couldn't load records (${error.code || error.message}). This usually means the
-              Realtime Database rules don't grant access to <code>/logs</code> for the signed-in user.
+              Couldn't load records (${escapeHtml(error.code || error.message)}). This usually means the
+              Realtime Database rules don't grant access to <code>/parkingLogs</code> for the signed-in user.
             </td></tr>`;
         }
       );
     }
 
-    onAuthStateChanged(auth, () => startListening());
-
     document.getElementById("search-input").addEventListener("input", applySearchAndSort);
     document.getElementById("sort-select").addEventListener("change", applySearchAndSort);
+
+    const rbac = await initRbac();
+    if (rbac) {
+      canViewCustomerNames = rbac.canViewRecordCustomerNames;
+      if (!canViewCustomerNames) {
+        const thCustomer = document.getElementById("th-customer");
+        if (thCustomer) thCustomer.style.display = "none";
+
+        const searchEl = document.getElementById("search-input");
+        if (searchEl) searchEl.placeholder = "Search log ID or parking lot...";
+
+        const customerSortOpt = document.querySelector('#sort-select option[value="customer"]');
+        if (customerSortOpt) customerSortOpt.remove();
+      }
+      startListening();
+    }
   </script>
 </body>
 </html>

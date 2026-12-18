@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="theme.js"></script>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WalterMart - Parking Slot Alerts</title>
+  <link rel="stylesheet" href="Dashboard.css" />
+  <link rel="stylesheet" href="ParkingMap.css" />
+  <style>
+    .profile-avatar{overflow:hidden;display:flex;align-items:center;justify-content:center}
+    .profile-avatar img{width:100%;height:100%;object-fit:cover;display:none}
+
+    .alert-filters{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0}
+    .chip{border:1px solid #e2e8f0;background:#fff;color:#475569;border-radius:999px;
+          padding:6px 14px;font-size:.8rem;cursor:pointer}
+    .chip.active{background:#1e293b;color:#fff;border-color:#1e293b}
+    .chip-check{display:flex;align-items:center;gap:6px;font-size:.8rem;color:#475569;margin-left:auto}
+
+    .alert-list{display:flex;flex-direction:column;gap:10px}
+    .alert-card{display:flex;gap:14px;align-items:flex-start;background:#fff;border:1px solid #e2e8f0;
+                border-left:5px solid #94a3b8;border-radius:10px;padding:14px 16px}
+    .alert-card.critical{border-left-color:#e53e3e}
+    .alert-card.warning{border-left-color:#f59e0b}
+    .alert-card.info{border-left-color:#3b82f6}
+    .alert-card.ack{opacity:.6}
+    .alert-main{flex:1;min-width:0}
+    .alert-title{font-weight:600;color:#1e293b;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+    .sev{font-size:.68rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;
+         border-radius:6px;padding:2px 7px;color:#fff}
+    .sev.critical{background:#e53e3e}.sev.warning{background:#f59e0b}.sev.info{background:#3b82f6}
+    .pwd-tag{font-size:.68rem;font-weight:700;background:#2563eb;color:#fff;border-radius:6px;padding:2px 7px}
+    .alert-msg{color:#475569;font-size:.88rem;margin-top:4px}
+    .alert-meta{color:#94a3b8;font-size:.76rem;margin-top:6px}
+    .btn-ack{border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:6px 12px;
+             font-size:.78rem;cursor:pointer;white-space:nowrap}
+    .btn-ack:hover{background:#f1f5f9}
+    .empty{text-align:center;color:#64748b;padding:36px 0;font-size:.9rem}
+    .history-table{width:100%;border-collapse:collapse;font-size:.82rem}
+    .history-table th,.history-table td{text-align:left;padding:8px 10px;border-bottom:1px solid #e2e8f0}
+    .history-table th{color:#64748b;font-weight:600}
+    .new-tag{font-size:.68rem;font-weight:700;background:#16a34a;color:#fff;border-radius:6px;padding:2px 7px}
+    .alert-card.is-new{background:#f0fdf4}
+    .card+.card{margin-top:18px}
+
+    .hist-toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 12px}
+    .hist-sort{margin-left:auto;font-size:.8rem;color:#475569;border:1px solid #e2e8f0;border-radius:8px;padding:6px 10px;background:#fff;cursor:pointer}
+    .pager{display:flex;gap:6px;justify-content:center;align-items:center;margin-top:14px}
+    .pager button{border:none;background:transparent;color:#475569;min-width:34px;height:34px;border-radius:50%;font-size:.85rem;cursor:pointer}
+    .pager button:hover:not(:disabled):not(.active){background:#f1f5f9}
+    .pager button.active{background:#0d6efd;color:#fff;font-weight:700;cursor:default}
+    .pager button:disabled{opacity:.35;cursor:default}
+    .pager .dots{color:#94a3b8;padding:0 2px}
+    .hist-count{text-align:center;color:#94a3b8;font-size:.76rem;margin-top:8px}
+  </style>
+</head>
+<body>
+  <div class="dashboard-container">
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <div class="logo-icon-sm"><span class="blue-heart-sm"></span><span class="red-heart-sm"></span></div>
+        <h2>WalterMart</h2>
+      </div>
+      <nav class="sidebar-menu">
+        <span class="menu-category">DASHBOARDS</span>
+        <a href="Dashboard.html" class="menu-item">Dashboard Overview</a>
+        <a href="ParkingMap.html" class="menu-item">Live Parking Map</a>
+        <a href="ParkingAlerts.html" class="menu-item active">Parking Slot Alerts</a>
+
+        <span class="menu-category">ADMINISTRATION</span>
+        <a href="UserList.html" class="menu-item">User List</a>
+        <a href="CustomerList.html" class="menu-item">Customer List</a>
+        <a href="RecordLogs.html" class="menu-item">Record Logs</a>
+        <a href="Settings.html" class="menu-item">Settings</a>
+      </nav>
+      <button class="btn-signout" onclick="window.location.href='LogInScreen.html';">SIGN OUT</button>
+    </aside>
+
+    <main class="main-content">
+      <header class="content-header">
+        <div class="header-title">
+          <h1>PARKING SLOT ALERTS</h1>
+          <p>Anomalies detected from sensor + mobile app data</p>
+        </div>
+        <div class="user-profile">
+          <span id="user-name">Loading…</span>
+          <div class="profile-avatar"><img id="profile-avatar-img" alt="" /></div>
+        </div>
+      </header>
+
+      <div class="map-toolbar">
+        <div></div>
+        <div>
+          <span id="live-pill" class="live-pill"><span class="live-dot"></span> Connecting…</span>
+          <span class="last-updated" id="last-updated"></span>
+        </div>
+      </div>
+
+      <div id="debug-line" style="font-size:.76rem;color:#94a3b8;margin:-6px 0 12px">Starting…</div>
+
+      <div class="map-summary-row">
+        <div class="stat-box"><span class="stat-label">ACTIVE ALERTS</span><span class="stat-number" id="n-active">0</span><span class="stat-unit">ALERTS</span></div>
+        <div class="stat-box"><span class="stat-label">CRITICAL</span><span class="stat-number" id="n-critical">0</span><span class="stat-unit">ALERTS</span></div>
+        <div class="stat-box"><span class="stat-label">UNACKNOWLEDGED</span><span class="stat-number" id="n-unack">0</span><span class="stat-unit">ALERTS</span></div>
+      </div>
+
+      <div class="card">
+        <div class="alert-list" id="alert-list"></div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-bottom:10px">Recently resolved</h3>
+        <div class="hist-toolbar">
+          <button class="chip active" data-hsev="all">All</button>
+          <button class="chip" data-hsev="critical">Critical</button>
+          <button class="chip" data-hsev="warning">Warning</button>
+          <button class="chip" data-hsev="info">Info</button>
+          <select id="hist-sort" class="hist-sort" aria-label="Sort resolved alerts">
+            <option value="new">Newest resolved first</option>
+            <option value="old">Oldest resolved first</option>
+          </select>
+        </div>
+        <div style="overflow-x:auto">
+          <table class="history-table">
+            <thead><tr><th>Slot</th><th>Type</th><th>Severity</th><th>Raised</th><th>Resolved</th></tr></thead>
+            <tbody id="history-body"></tbody>
+          </table>
+        </div>
+        <div class="pager" id="pager"></div>
+        <div class="hist-count" id="hist-count"></div>
+      </div>
+    </main>
+  </div>
+
+  <script type="module" src="presence.js"></script>
+  <script type="module" src="alertsBadge.js"></script>
+  <script type="module" src="rbac.js"></script>
+  <script type="module">
+    import { auth, rtdb, db } from "./firebase.js";
+    import { RULE_LABEL, fmtDur, CONFIG, status as engineStatus } from "./alertsEngine.js";
+    import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+    import { ref, onValue, get, set, update, query, limitToLast, serverTimestamp }
+      from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+    import { doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+    /* ------------------------------------------------------------------
+      This page only DISPLAYS alerts. Detection lives in alertsEngine.js
+      (started by alertsBadge.js on every dashboard page), so there is a
+      single set of rules, thresholds and timers for the whole site.
+
+        /alerts/active/{type}_{slotId}   currently open alerts
+        /alerts/history/{key}            resolved alerts
+        /alerts/seen/{uid}               last time this user viewed this page
+
+      Change thresholds in alertsEngine.js (CONFIG), not here.
+    ------------------------------------------------------------------ */
+
+    // ---- State ----
+    let activeAlerts = {}, history = {};
+    let alertsLoaded = false;
+    let currentName = "Admin";
+    const PAGE_SIZE = 10;
+    let histSev = "all", histSort = "new", histPage = 1; // "Recently resolved" filter / sort / page
+    let currentUid = null, seenAtLoad = null; // seenAtLoad: last-visit time, used to flag NEW cards
+
+    // ---- Helpers ----
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const fmtTime = (ms) => new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+
+    // ---- Engine status (live numbers + connection pill) ----
+    function renderStatus(st) {
+      const pill = $("live-pill");
+      if (st.error) {
+        pill.classList.add("offline");
+        pill.innerHTML = `<span class="live-dot"></span> Connection lost`;
+        $("last-updated").textContent = `Reason: ${st.error}`;
+      } else if (!st.ready) {
+        pill.classList.remove("offline");
+        pill.innerHTML = `<span class="live-dot"></span> Connecting…`;
+        $("last-updated").textContent = "";
+      } else {
+        pill.classList.remove("offline");
+        pill.innerHTML = `<span class="live-dot"></span> Live`;
+        $("last-updated").textContent = `Last check: ${new Date(st.lastCheck).toLocaleTimeString()}`;
+      }
+
+      $("debug-line").textContent = st.ready
+        ? `Watching ${st.watching} slots • ${st.occupied} occupied • ${st.waiting} not confirmed` +
+          (st.waiting ? ` (longest ${st.oldestSec}s; alert at ${Math.round(CONFIG.UNCONFIRMED_MIN * 60)}s, PWD ${Math.round(CONFIG.PWD_UNCONFIRMED_MIN * 60)}s)` : "") +
+          ` `
+        : `Starting… (this tab: ${st.role})`;
+    }
+    window.addEventListener("alerts-engine-status", (e) => renderStatus(e.detail));
+    renderStatus(engineStatus);
+
+    // ---- Render ----
+    const SEV_ORDER = { critical: 0, warning: 1, info: 2 };
+    const isNew = (a) => seenAtLoad !== null && (a.createdAt || 0) > seenAtLoad;
+
+    // Mark everything up to now as seen for this user (clears the sidebar
+    // badge on every page). Only while this tab is actually visible.
+    function markSeen() {
+      if (!currentUid || document.visibilityState !== "visible") return;
+      set(ref(rtdb, `alerts/seen/${currentUid}`), serverTimestamp())
+        .catch((e) => console.error("[Alerts] markSeen failed:", e));
+    }
+    document.addEventListener("visibilitychange", markSeen);
+
+    function render() {
+      const list = Object.entries(activeAlerts).map(([id, a]) => ({ id, ...a }));
+      const critical = list.filter((a) => a.severity === "critical").length;
+      const unack = list.filter((a) => !a.acknowledged).length;
+      $("n-active").textContent = list.length;
+      $("n-critical").textContent = critical;
+      $("n-unack").textContent = unack;
+
+      const shown = list
+        .sort((a, b) => (SEV_ORDER[a.severity] - SEV_ORDER[b.severity]) || (a.createdAt - b.createdAt));
+
+      $("alert-list").innerHTML = shown.length
+        ? shown.map((a) => `
+          <div class="alert-card ${esc(a.severity)}${a.acknowledged ? " ack" : ""}${isNew(a) ? " is-new" : ""}">
+            <div class="alert-main">
+              <div class="alert-title">
+                ${isNew(a) ? '<span class="new-tag">NEW</span>' : ""}
+                <span class="sev ${esc(a.severity)}">${esc(a.severity)}</span>
+                ${esc(a.section.charAt(0).toUpperCase() + a.section.slice(1))} ${esc(a.slotId)}
+                ${a.pwd ? '<span class="pwd-tag">PWD</span>' : ""}
+                — ${esc(RULE_LABEL[a.type] || a.type)}
+              </div>
+              <div class="alert-msg">${esc(a.message)}</div>
+              <div class="alert-meta">
+                Raised ${esc(fmtTime(a.createdAt))} • open for ${esc(fmtDur(Date.now() - a.createdAt))}
+                ${a.acknowledged ? ` • acknowledged by ${esc(a.ackBy || "admin")}` : ""}
+              </div>
+            </div>
+            ${a.acknowledged ? "" : `<button class="btn-ack" data-ack="${esc(a.id)}">Acknowledge</button>`}
+          </div>`).join("")
+        : `<div class="empty">${alertsLoaded ? "No active alerts — all slots look normal" : "Loading…"}</div>`;
+
+      renderHistory();
+    }
+
+    // Page numbers to show: always first, last and the neighbours of the current page.
+    function pageList(cur, total) {
+      if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+      const nums = [...new Set([1, total, cur - 1, cur, cur + 1])].filter((n) => n >= 1 && n <= total).sort((a, b) => a - b);
+      const out = [];
+      nums.forEach((n, i) => { if (i && n - nums[i - 1] > 1) out.push("…"); out.push(n); });
+      return out;
+    }
+
+    function renderHistory() {
+      const all = Object.values(history);
+      const rows = all
+        .filter((h) => histSev === "all" || h.severity === histSev)
+        .sort((a, b) => histSort === "new" ? (b.resolvedAt || 0) - (a.resolvedAt || 0) : (a.resolvedAt || 0) - (b.resolvedAt || 0));
+
+      const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+      if (histPage > pages) histPage = pages;
+      const start = (histPage - 1) * PAGE_SIZE;
+      const slice = rows.slice(start, start + PAGE_SIZE);
+
+      $("history-body").innerHTML = slice.length
+        ? slice.map((h) => `<tr>
+            <td>${esc(h.slotId || "—")}</td>
+            <td>${esc(RULE_LABEL[h.type] || h.type || "—")}</td>
+            <td>${h.severity ? `<span class="sev ${esc(h.severity)}">${esc(h.severity)}</span>` : "—"}</td>
+            <td>${h.createdAt ? esc(fmtTime(h.createdAt)) : "—"}</td>
+            <td>${h.resolvedAt ? esc(fmtTime(h.resolvedAt)) : "—"}</td></tr>`).join("")
+        : `<tr><td colspan="5" style="color:#94a3b8">${all.length ? "No resolved alerts match this filter." : "Nothing resolved yet."}</td></tr>`;
+
+      $("hist-count").textContent = rows.length
+        ? `Showing ${start + 1}–${start + slice.length} of ${rows.length}`
+        : "";
+
+      $("pager").innerHTML = pages > 1
+        ? `<button data-page="prev" ${histPage === 1 ? "disabled" : ""} aria-label="Previous page">‹</button>` +
+          pageList(histPage, pages).map((p) => p === "…"
+            ? `<span class="dots">…</span>`
+            : `<button data-page="${p}" class="${p === histPage ? "active" : ""}">${p}</button>`).join("") +
+          `<button data-page="next" ${histPage === pages ? "disabled" : ""} aria-label="Next page">›</button>`
+        : "";
+    }
+
+    // ---- UI events ----
+    // Recently resolved: filter, sort, pages
+    document.querySelectorAll(".chip[data-hsev]").forEach((c) => c.addEventListener("click", () => {
+      document.querySelectorAll(".chip[data-hsev]").forEach((x) => x.classList.remove("active"));
+      c.classList.add("active");
+      histSev = c.dataset.hsev;
+      histPage = 1;
+      renderHistory();
+    }));
+    $("hist-sort").addEventListener("change", (e) => { histSort = e.target.value; histPage = 1; renderHistory(); });
+    $("pager").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-page]");
+      if (!b || b.disabled) return;
+      const v = b.dataset.page;
+      histPage = v === "prev" ? histPage - 1 : v === "next" ? histPage + 1 : Number(v);
+      renderHistory();
+    });
+    $("alert-list").addEventListener("click", (e) => {
+      const id = e.target.dataset?.ack;
+      if (!id) return;
+      update(ref(rtdb, `alerts/active/${id}`), { acknowledged: true, ackAt: serverTimestamp(), ackBy: currentName })
+        .catch((err) => console.error("[Alerts] acknowledge failed:", err));
+    });
+
+    // ---- Listeners (attached once): display only ----
+    let listening = false;
+    function startListening() {
+      if (listening) return;
+      listening = true;
+      const onErr = (e) => console.error("RTDB listener error:", e);
+
+      onValue(ref(rtdb, "alerts/active"), (s) => { activeAlerts = s.val() || {}; alertsLoaded = true; render(); markSeen(); }, onErr);
+      onValue(query(ref(rtdb, "alerts/history"), limitToLast(200)), (s) => { history = s.val() || {}; render(); }, onErr);
+
+      // Refresh "open for ..." durations.
+      setInterval(render, 10000);
+    }
+
+    // ---- Profile header (same as the other pages) ----
+    const avatarImg = $("profile-avatar-img");
+    async function loadProfile(uid) {
+      try {
+        const snap = await getDoc(doc(db, "staff", uid));
+        const data = snap.exists() ? snap.data() : null;
+        currentName = data?.name ?? "User";
+        $("user-name").textContent = currentName;
+        if (data?.photoURL) { avatarImg.src = data.photoURL; avatarImg.style.display = "block"; }
+      } catch (e) {
+        console.error("[Alerts] Failed to load profile:", e);
+        $("user-name").textContent = "User";
+      }
+    }
+
+    render();
+    onAuthStateChanged(auth, async (user) => {
+      if (user) {
+        currentUid = user.uid;
+        loadProfile(user.uid);
+        try {
+          const snap = await get(ref(rtdb, `alerts/seen/${user.uid}`));
+          seenAtLoad = snap.val() || 0;
+        } catch (e) {
+          console.error("[Alerts] couldn't read last-seen time:", e);
+          seenAtLoad = null;
+        }
+      } else {
+        $("user-name").textContent = "Not signed in";
+        avatarImg.style.display = "none";
+      }
+      startListening();
+    });
+  </script>
+</body>
+</html>

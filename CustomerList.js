@@ -1,11 +1,36 @@
 import { db } from "./firebase.js";
 import { collection, getDocs } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+import { initRbac } from "./rbac.js";
 
 const tableBody = document.getElementById("customer-table-body");
 const searchInput = document.getElementById("search-input");
 const sortSelect = document.getElementById("sort-select");
 
 let allCustomers = [];
+
+function extractPlateNumbers(user) {
+  const plates = [];
+  const addPlate = (val) => {
+    if (!val) return;
+    if (typeof val === "string") {
+      val.split(",").forEach((part) => {
+        const cleaned = part.trim();
+        if (cleaned && !plates.includes(cleaned)) plates.push(cleaned);
+      });
+    } else if (Array.isArray(val)) {
+      val.forEach(addPlate);
+    } else if (typeof val === "object") {
+      addPlate(val.plateNumber ?? val.plate ?? val.number ?? "");
+    }
+  };
+
+  addPlate(user.plateNumber);
+  addPlate(user.plateNumbers);
+  addPlate(user.plates);
+  addPlate(user.vehicles);
+
+  return plates.length > 0 ? plates.join(", ") : "—";
+}
 
 async function loadCustomers() {
   try {
@@ -27,10 +52,12 @@ async function loadCustomers() {
         });
       }
 
+      const cleanName = typeof user.name === "string" ? user.name.trim() : "";
+
       allCustomers.push({
-        name: user.name ?? "—",
+        name: cleanName || "N/A",
         phoneNumber: user.phoneNumber ?? "—",
-        plateNumber: user.plateNumber ?? "—",
+        plateNumber: extractPlateNumbers(user),
         dateRegistered,
         dateRaw
       });
@@ -86,4 +113,7 @@ function applyFilters() {
 searchInput.addEventListener("input", applyFilters);
 sortSelect.addEventListener("change", applyFilters);
 
-loadCustomers();
+const rbac = await initRbac({ requireCustomerAccess: true });
+if (rbac) {
+  loadCustomers();
+}

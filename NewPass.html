@@ -22,16 +22,137 @@
         <h1>WalterMart</h1>
       </div>
 
-      <h2>Reset your Password</h2>
+      <h2 id="page-heading">Reset your Password</h2>
+      <p id="loading-msg" style="font-size:0.9rem; color:#64748b; text-align:center;">Verifying approval...</p>
 
-      <!-- Form redirects back to the Login screen upon clicking Save -->
-      <form class="login-form" onsubmit="event.preventDefault(); alert('Password saved successfully!'); window.location.href='index.html';">
-        <input type="password" placeholder="Create New Password" required />
-        <input type="password" placeholder="Confirm Your Password" required />
+      <form class="login-form" id="reset-form" style="display:none;">
+        <input type="password" id="new-password" placeholder="Create New Password" required />
+        <input type="password" id="confirm-password" placeholder="Confirm Your Password" required />
+
+        <p id="reset-error" style="color:#dc2626; font-size:0.85rem; display:none; margin:4px 0;"></p>
+        <p id="reset-success" style="color:#16a34a; font-size:0.85rem; display:none; margin:4px 0;"></p>
         
-        <button type="submit">Save</button>
+        <button type="submit" id="save-btn">Save</button>
+        <button type="button" class="btn-cancel" onclick="window.location.href='LogInScreen.html';">Cancel</button>
       </form>
     </div>
   </div>
+
+  <script type="module">
+    import { auth, db } from "./firebase.js";
+    import {
+      confirmPasswordReset
+    } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+    import {
+      doc,
+      getDoc
+    } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+    const RESET_SERVER_URL = "http://localhost:3001/reset-password";
+
+    const params = new URLSearchParams(window.location.search);
+    const oobCode = params.get("oobCode");
+    const requestId = params.get("requestId");
+
+    const loadingMsg = document.getElementById("loading-msg");
+    const resetForm = document.getElementById("reset-form");
+    const resetError = document.getElementById("reset-error");
+    const resetSuccess = document.getElementById("reset-success");
+    const saveBtn = document.getElementById("save-btn");
+
+    let approvedRequestData = null;
+
+    async function init() {
+      if (oobCode) {
+        loadingMsg.style.display = "none";
+        resetForm.style.display = "flex";
+        return;
+      }
+
+      if (!requestId) {
+        window.location.replace("ForgotPass.html");
+        return;
+      }
+
+      try {
+        const snap = await getDoc(doc(db, "passwordResetRequests", requestId));
+        if (!snap.exists() || snap.data().status !== "approved") {
+          window.location.replace("ForgotPass.html");
+          return;
+        }
+        approvedRequestData = snap.data();
+        loadingMsg.style.display = "none";
+        resetForm.style.display = "flex";
+      } catch (err) {
+        console.error("[NewPass] Verification error:", err);
+        loadingMsg.style.color = "#dc2626";
+        loadingMsg.textContent = `Unable to verify your reset request (${err.code || err.message}).`;
+      }
+    }
+
+    resetForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      resetError.style.display = "none";
+      resetSuccess.style.display = "none";
+
+      const newPass = document.getElementById("new-password").value.trim();
+      const confirmPass = document.getElementById("confirm-password").value.trim();
+
+      if (newPass.length < 6) {
+        resetError.textContent = "Password must be at least 6 characters.";
+        resetError.style.display = "block";
+        return;
+      }
+      if (newPass !== confirmPass) {
+        resetError.textContent = "Passwords do not match.";
+        resetError.style.display = "block";
+        return;
+      }
+
+      saveBtn.disabled = true;
+      saveBtn.textContent = "Saving...";
+
+      try {
+        if (oobCode) {
+          await confirmPasswordReset(auth, oobCode, newPass);
+          resetSuccess.textContent = "Password saved successfully! Redirecting to login...";
+          resetSuccess.style.display = "block";
+          setTimeout(() => {
+            window.location.href = "LogInScreen.html";
+          }, 1500);
+        } else if (requestId) {
+          let resp;
+          try {
+            resp = await fetch(RESET_SERVER_URL, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ requestId, newPassword: newPass }),
+            });
+          } catch (networkErr) {
+            throw new Error("Reset server is not running. Start it with: node reset-server.js");
+          }
+
+          const payload = await resp.json().catch(() => ({}));
+          if (!resp.ok) {
+            throw new Error(payload.error || "Failed to save new password.");
+          }
+
+          resetSuccess.textContent = "Password saved successfully! Redirecting to login...";
+          resetSuccess.style.display = "block";
+          setTimeout(() => {
+            window.location.href = "LogInScreen.html";
+          }, 1500);
+        }
+      } catch (err) {
+        console.error("[NewPass] Reset error:", err);
+        resetError.textContent = err.message || "Failed to reset password. Please try again.";
+        resetError.style.display = "block";
+        saveBtn.disabled = false;
+        saveBtn.textContent = "Save";
+      }
+    });
+
+    init();
+  </script>
 </body>
 </html>

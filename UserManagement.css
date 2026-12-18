@@ -175,5 +175,19 @@
   cursor: pointer;
 }
 
+.search-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  border: 1px solid #cbd5e0;
+  border-radius: 24px;
+}
+
+.search-box #search-input {
+  border: none;
+  outline: none;
+}
+
 .btn-action-role:hover { background: #38a169; }
 .btn-action-remove:hover { background: #e53e3e; }

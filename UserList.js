@@ -1,7 +1,9 @@
-import { auth, db, rtdb } from "./firebase.js";
-import { signOut, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
-import { collection, doc, getDoc, getDocs, updateDoc, deleteDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+import { auth, db, rtdb, firebaseConfig } from "./firebase.js";
+import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import { getAuth, signOut, createUserWithEmailAndPassword, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+import { collection, doc, getDocs, updateDoc, deleteDoc, setDoc, serverTimestamp, query, where, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { ref, onValue } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+import { initRbac } from "./rbac.js";
 
 const DEFAULT_PASSWORD = "Waltermart@1234";
 
@@ -27,6 +29,8 @@ let activeRole = "all";
 let managerEmail = "";
 let managerPassword = "";
 let currentUid = "";
+let canManageAccounts = false;
+let canViewEmployeeId = false;
 
 /* ------------------------------------------------------------------
    Live "online" status now comes from Realtime Database presence
@@ -105,25 +109,33 @@ function showConfirmModal({ title = "Are you sure?", message = "", danger = fals
   });
 }
 
-// Auth check
-onAuthStateChanged(auth, async (user) => {
-  if (!user) {
-    window.location.href = "LogInScreen.html";
-    return;
+// Auth & RBAC check (all roles can view User List; only managers can create/manage accounts)
+const rbac = await initRbac();
+if (rbac) {
+  currentUid = rbac.user.uid;
+  canManageAccounts = rbac.canManageAccounts;
+  canViewEmployeeId = rbac.canViewAll;
+
+  if (!canViewEmployeeId) {
+    const empIdHeader = document.getElementById("th-employee-id");
+    if (empIdHeader) empIdHeader.style.display = "none";
+    if (searchInput) searchInput.placeholder = "Search by name...";
   }
 
-  currentUid = user.uid;
-
-  const staffDoc = await getDoc(doc(db, "staff", user.uid));
-  if (staffDoc.exists() && staffDoc.data().role === "manager") {
+  if (canManageAccounts) {
     addUserBtn.style.display = "block";
-    managerEmail = staffDoc.data().email;
+    managerEmail = rbac.staffData.email ?? rbac.user.email ?? "";
     managerPassword = sessionStorage.getItem("managerPassword") ?? "";
+    startPasswordResetRequestsListener();
+  } else {
+    addUserBtn.style.display = "none";
+    const actionsHeader = document.querySelector(".users-table thead th:last-child");
+    if (actionsHeader) actionsHeader.style.display = "none";
   }
 
   startPresenceListener();
   await loadUsers();
-});
+}
 
 // Load users from Firestore
 async function loadUsers() {
@@ -163,7 +175,8 @@ function renderTable(users) {
   document.getElementById("user-count").textContent = `${users.length} Active Users`;
 
   if (users.length === 0) {
-    tableBody.innerHTML = `<tr><td colspan="6">No users found.</td></tr>`;
+    const colCount = 4 + (canViewEmployeeId ? 1 : 0) + (canManageAccounts ? 1 : 0);
+    tableBody.innerHTML = `<tr><td colspan="${colCount}">No users found.</td></tr>`;
     return;
   }
 
@@ -174,20 +187,24 @@ function renderTable(users) {
     const isSelf = u.id === currentUid;
     const row = document.createElement("tr");
     row.dataset.id = u.id;
-    row.innerHTML = `
-      <td>${u.name}</td>
-      <td>${u.employeeId}</td>
-      <td>${u.role.charAt(0).toUpperCase() + u.role.slice(1)}</td>
-      <td><span class="status-dot ${isOnline ? 'online' : 'offline'}" style="${isOnline ? 'background-color:#22c55e;' : ''}"></span> ${isOnline ? 'Online' : 'Offline'}</td>
-      <td>${u.lastLogin}</td>
-      <td class="actions-cell" style="text-align:center;">
+    const actionsCellHtml = canManageAccounts
+      ? `<td class="actions-cell" style="text-align:center;">
         ${isManager
           ? `<span style="color:#9ca3af;">—</span>`
           : `
         <button class="btn-action-role" style="background:#1a73e8; color:#fff; border:none;" ${isSelf ? `disabled title="You can't change your own role"` : ""}>CHANGE ROLE</button>
         <button class="btn-action-remove" style="background:#1a73e8; color:#fff; border:none;" ${isSelf ? `disabled title="You can't remove yourself"` : ""}>REMOVE</button>
         `}
-      </td>
+      </td>`
+      : "";
+
+    row.innerHTML = `
+      <td>${u.name}</td>
+      ${canViewEmployeeId ? `<td>${u.employeeId}</td>` : ""}
+      <td>${u.role.charAt(0).toUpperCase() + u.role.slice(1)}</td>
+      <td><span class="status-dot ${isOnline ? 'online' : 'offline'}" style="${isOnline ? 'background-color:#22c55e;' : ''}"></span> ${isOnline ? 'Online' : 'Offline'}</td>
+      <td>${u.lastLogin}</td>
+      ${actionsCellHtml}
     `;
     tableBody.appendChild(row);
   });
@@ -200,7 +217,7 @@ function applyFilters() {
 
   let filtered = allUsers.filter(u => {
     const matchesSearch = u.name.toLowerCase().includes(search) ||
-                          u.employeeId.toLowerCase().includes(search);
+                          (canViewEmployeeId && u.employeeId.toLowerCase().includes(search));
     const matchesRole = activeRole === "all" || u.role === activeRole;
     return matchesSearch && matchesRole;
   });
@@ -239,7 +256,7 @@ tableBody.addEventListener("click", async (e) => {
 });
 
 async function handleChangeRole(user, btn) {
-  if (user.role === "manager" || user.id === currentUid) return;
+  if (!canManageAccounts || user.role === "manager" || user.id === currentUid) return;
 
   const newRole = user.role === "staff" ? "supervisor" : "staff";
   const confirmed = await showConfirmModal({
@@ -264,11 +281,11 @@ async function handleChangeRole(user, btn) {
 }
 
 async function handleRemoveUser(user, btn) {
-  if (user.role === "manager" || user.id === currentUid) return;
+  if (!canManageAccounts || user.role === "manager" || user.id === currentUid) return;
 
   const confirmed = await showConfirmModal({
     title: "Remove user?",
-    message: `Remove ${user.name} (${user.employeeId})?\n\nThis deletes their record. Their login account isn't deleted (that needs an admin action) — they just won't appear in the system anymore.`,
+    message: `Remove ${user.name} (${user.employeeId})?\n\nThis removes their staff record and immediately revokes their access to the system.`,
     danger: true
   });
   if (!confirmed) return;
@@ -289,6 +306,7 @@ async function handleRemoveUser(user, btn) {
 
 // Open modal
 addUserBtn.addEventListener("click", () => {
+  if (!canManageAccounts) return;
   modal.style.display = "flex";
   modalError.style.display = "none";
   document.getElementById("new-name").value = "";
@@ -304,6 +322,7 @@ cancelModalBtn.addEventListener("click", () => {
 
 // Create new account
 confirmAddBtn.addEventListener("click", async () => {
+  if (!canManageAccounts) return;
   const name = document.getElementById("new-name").value.trim();
   const empId = document.getElementById("new-empid").value.trim();
   const email = document.getElementById("new-email").value.trim();
@@ -317,18 +336,16 @@ confirmAddBtn.addEventListener("click", async () => {
     return;
   }
 
-  if (!managerEmail || !managerPassword) {
-    modalError.textContent = "Session expired. Please sign out and sign in again.";
-    modalError.style.display = "block";
-    return;
-  }
-
   confirmAddBtn.textContent = "Creating...";
   confirmAddBtn.disabled = true;
 
   try {
-    const newUserCredential = await createUserWithEmailAndPassword(auth, email, DEFAULT_PASSWORD);
+    const secondaryApp = getApps().find((a) => a.name === "secondary") || initializeApp(firebaseConfig, "secondary");
+    const secondaryAuth = getAuth(secondaryApp);
+
+    const newUserCredential = await createUserWithEmailAndPassword(secondaryAuth, email, DEFAULT_PASSWORD);
     const newUid = newUserCredential.user.uid;
+    await signOut(secondaryAuth);
 
     await setDoc(doc(db, "staff", newUid), {
       name,
@@ -340,8 +357,6 @@ confirmAddBtn.addEventListener("click", async () => {
       firstLogin: true,
       createdAt: serverTimestamp()
     });
-
-    await signInWithEmailAndPassword(auth, managerEmail, managerPassword);
 
     modal.style.display = "none";
     await loadUsers();
@@ -359,13 +374,6 @@ confirmAddBtn.addEventListener("click", async () => {
       modalError.textContent = `Failed to create account: ${error.message}`;
     }
     modalError.style.display = "block";
-
-    try {
-      await signInWithEmailAndPassword(auth, managerEmail, managerPassword);
-    } catch (e) {
-      console.error("Could not re-sign in manager:", e);
-      window.location.href = "LogInScreen.html";
-    }
   } finally {
     confirmAddBtn.textContent = "Create Account";
     confirmAddBtn.disabled = false;
@@ -382,3 +390,129 @@ document.getElementById("signout-btn").addEventListener("click", async () => {
   sessionStorage.clear();
   window.location.href = "LogInScreen.html";
 });
+
+/* ------------------------------------------------------------------
+   PASSWORD RESET REQUESTS (Manager only)
+------------------------------------------------------------------ */
+let resetRequests = [];
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  }[c]));
+}
+
+function startPasswordResetRequestsListener() {
+  const section = document.getElementById("reset-requests-section");
+  const tbody = document.getElementById("reset-requests-body");
+  const badge = document.getElementById("reset-requests-badge");
+  if (!section || !tbody || !badge) return;
+
+  section.style.display = "block";
+
+  const q = query(
+    collection(db, "passwordResetRequests"),
+    where("status", "==", "pending")
+  );
+
+  onSnapshot(q, (snapshot) => {
+    resetRequests = snapshot.docs.map((d) => ({
+      id: d.id,
+      ...d.data(),
+    }));
+    resetRequests.sort((a, b) => {
+      const ta = a.createdAt?.toMillis?.() ?? 0;
+      const tb = b.createdAt?.toMillis?.() ?? 0;
+      return tb - ta;
+    });
+
+    badge.textContent = `${resetRequests.length} Pending`;
+    badge.style.background = resetRequests.length > 0 ? "#fef3c7" : "#f1f5f9";
+    badge.style.color = resetRequests.length > 0 ? "#92400e" : "#64748b";
+
+    if (resetRequests.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; color:#94a3b8;">No pending password reset requests.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = resetRequests.map((req) => {
+      const requestedAt = req.createdAt?.toDate
+        ? req.createdAt.toDate().toLocaleString("en-PH", {
+            month: "short",
+            day: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+          })
+        : "Just now";
+      return `
+        <tr data-req-id="${escapeHtml(req.id)}">
+          <td>${escapeHtml(req.name || "—")}</td>
+          <td>${escapeHtml(req.employeeId || "—")}</td>
+          <td>${escapeHtml(req.email || "—")}</td>
+          <td>${escapeHtml(requestedAt)}</td>
+          <td style="text-align:center;">
+            <button class="btn-req-approve" style="background:#16a34a; color:#fff; border:none; padding:6px 12px; border-radius:6px; font-weight:600; cursor:pointer; margin-right:6px;">APPROVE</button>
+            <button class="btn-req-deny" style="background:#dc2626; color:#fff; border:none; padding:6px 12px; border-radius:6px; font-weight:600; cursor:pointer;">DENY</button>
+          </td>
+        </tr>
+      `;
+    }).join("");
+  }, (error) => {
+    console.error("[ResetRequests] Listener error:", error);
+    tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; color:#dc2626;">Failed to load requests.</td></tr>`;
+  });
+
+  tbody.addEventListener("click", async (e) => {
+    if (!canManageAccounts) return;
+    const row = e.target.closest("tr");
+    if (!row) return;
+    const reqId = row.dataset.reqId;
+    const req = resetRequests.find((r) => r.id === reqId);
+    if (!req) return;
+
+    if (e.target.classList.contains("btn-req-approve")) {
+      const btn = e.target;
+      btn.disabled = true;
+      btn.textContent = "Approving...";
+      try {
+        await updateDoc(doc(db, "passwordResetRequests", req.id), {
+          status: "approved",
+          reviewedBy: currentUid,
+          updatedAt: serverTimestamp(),
+        });
+        if (req.email) {
+          try {
+            await sendPasswordResetEmail(auth, req.email);
+          } catch (mailErr) {
+            console.warn("[ResetRequests] sendPasswordResetEmail warning:", mailErr);
+          }
+        }
+      } catch (err) {
+        console.error("[ResetRequests] Approve error:", err);
+        alert(`Failed to approve request: ${err.message}`);
+        btn.disabled = false;
+        btn.textContent = "APPROVE";
+      }
+    } else if (e.target.classList.contains("btn-req-deny")) {
+      const btn = e.target;
+      btn.disabled = true;
+      btn.textContent = "Denying...";
+      try {
+        await updateDoc(doc(db, "passwordResetRequests", req.id), {
+          status: "denied",
+          reviewedBy: currentUid,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        console.error("[ResetRequests] Deny error:", err);
+        alert(`Failed to deny request: ${err.message}`);
+        btn.disabled = false;
+        btn.textContent = "DENY";
+      }
+    }
+  });
+}
