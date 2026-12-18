@@ -17,6 +17,19 @@
     return localStorage.getItem(STORAGE_KEY) === "true";
   }
 
+  // Set the browser tab icon once, here, instead of adding a <link
+  // rel="icon"> to every page. Runs immediately since <head> exists
+  // by the time this synchronous IIFE executes.
+  function injectFavicon() {
+    if (document.querySelector('link[rel="icon"]')) return; // don't duplicate
+    const link = document.createElement("link");
+    link.rel = "icon";
+    link.type = "image/png";
+    link.href = "logo1.ico";
+    document.head.appendChild(link);
+  }
+  injectFavicon();
+
   function applyClass(enabled) {
     document.documentElement.classList.toggle("dark-mode", enabled);
   }
@@ -128,7 +141,7 @@
          ash gray in dark mode */
       html.dark-mode .btn-action-role,
       html.dark-mode .btn-action-remove {
-        background-color: #ffffff !important;
+        background-color: var(--wm-ash-gray) !important;
         color: #000000 !important;
       }
 
